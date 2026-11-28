@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (28 November 2026)
 
 - **Browser interface:** `npx redirect-map-plan ui` starts a local page (127.0.0.1 only) where you paste or drop the old URLs, pick the platforms (or let it suggest one, with the evidence), add the optional files, watch the plan being made, cancel it, work through every old URL by outcome, download the files and save them to a folder. Same protections as redirect-map-check's interface: a private token, host and origin checks, a strict content security policy, no local path the page names is ever read, a dropped sitemap index can only reach files dropped with it, and the temp folder never shows in what the page displays or hands over. Flags fill in the form; `--port` and `--no-open`.
 - `buildPlan` takes `onPhase`, `onProgress`, `onPage`, `signal` and `confineTo`; `detectSource` takes `signal` and `confineTo`. `writePlan` takes `commandDir`.
