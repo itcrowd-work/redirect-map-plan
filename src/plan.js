@@ -207,9 +207,19 @@ export async function buildPlan(input) {
       respectRobots: options.respectRobots,
       allowPrivateNetwork: options.allowPrivateNetwork,
       notes,
+      signal: options.signal,
     });
+  // Progress for an interface: onPhase(name, detail) at each step, onProgress(done, total) while
+  // titles are read. A fired options.signal stops the run with code ECANCELLED.
+  const phase = (name, detail = {}) => options.onPhase?.(name, detail);
+  const stopIfCancelled = () => {
+    if (options.signal?.aborted) throw Object.assign(new Error('The plan was cancelled.'), { code: 'ECANCELLED' });
+  };
+  // confineTo: a folder of dropped files; a local sitemap index there may only point inside it.
+  const readOpts = { signal: options.signal, ...(options.confineTo ? { confineTo: options.confineTo } : {}) };
 
   try {
+    stopIfCancelled();
     // Hosts the user named are trusted (the checker's private-network guard allows them).
     for (const value of [...(options.sitemaps ?? []), ...(options.urlLists ?? []), options.oldRedirects, options.oldBase]) {
       if (value && isHttp(value)) await fetcher.trustHost(value);
@@ -218,16 +228,19 @@ export async function buildPlan(input) {
     // 1. Read the old URLs, remembering which sitemap file each came from.
     const raw = [];
     const sitemapFiles = [];
+    phase('read');
     for (const src of options.sitemaps ?? []) {
       const entrySources = [];
-      await loadSitemapUrls(src, fetcher, { notes, entrySources, partialHint: PARTIAL_HINT });
+      await loadSitemapUrls(src, fetcher, { notes, entrySources, partialHint: PARTIAL_HINT, ...readOpts });
+      stopIfCancelled();
       for (const { from, locs } of entrySources) {
         sitemapFiles.push(String(from));
         for (const loc of locs) raw.push({ value: loc, source: 'sitemap', sitemapFile: String(from) });
       }
     }
     for (const src of options.urlLists ?? []) {
-      for (const value of parseUrlList(await loadText(src, fetcher, { notes }))) raw.push({ value, source: 'list' });
+      for (const value of parseUrlList(await loadText(src, fetcher, { notes, signal: options.signal }))) raw.push({ value, source: 'list' });
+      stopIfCancelled();
     }
     const base = options.oldBase ?? raw.map((r) => toUrl(r.value)).find(Boolean)?.origin ?? 'http://old-site.invalid';
     if (!options.oldBase && raw.some((r) => !isHttp(r.value))) {
@@ -244,6 +257,7 @@ export async function buildPlan(input) {
     let items = [...byKey.values()];
     if (!items.length) throw Object.assign(new Error('No old URLs found. Check the sitemap or the URL list.'), { code: 'EINPUT' });
     if (options.limit) items = items.slice(0, options.limit);
+    phase('place', { urls: items.length });
     // www and the bare domain count as one site.
     const hosts = [...new Set(items.map((i) => foldHost(i.host)))];
     const onSite = (host) => hosts.includes(foldHost(host));
@@ -254,7 +268,7 @@ export async function buildPlan(input) {
     // 2. Rules file.
     let rulesFile = { pins: new Map(), prefixes: [], problems: [] };
     if (options.rulesFile) {
-      const rulesText = await loadText(options.rulesFile, fetcher, { notes });
+      const rulesText = await loadText(options.rulesFile, fetcher, { notes, signal: options.signal });
       rulesFile = inputError('the rules file', () => parseRulesFile(rulesText));
       notes.push(...rulesFile.problems);
     }
@@ -393,7 +407,8 @@ export async function buildPlan(input) {
     for (const x of planned) if (!byLowerPath.has(x.path.toLowerCase())) byLowerPath.set(x.path.toLowerCase(), x.path);
     const readRules = new Set();
     if (options.oldRedirects) {
-      const oldText = await loadText(options.oldRedirects, fetcher, { notes });
+      phase('old-redirects');
+      const oldText = await loadText(options.oldRedirects, fetcher, { notes, signal: options.signal });
       const map = inputError('the old redirects', () => parseRedirectMap(oldText));
       for (const pr of map.problems ?? []) oldRedirectNotes.push(`Old redirects, line ${pr.line ?? '?'}: ${pr.message ?? pr}`);
       // The old platform's own syntax: Webflow exports hold escaped paths and pattern rows.
@@ -576,16 +591,21 @@ export async function buildPlan(input) {
       }
     }
 
+    stopIfCancelled();
     // 8. Optional: old page titles, for later checks (old-pages.json, the checker's format).
     const pages = {};
     if (options.titles) {
       const queue = planned.filter((p) => ['keeps', 'setting', 'changes', 'decide'].includes(p.outcome));
       const tally = { read: 0, robots: 0, robotsError: 0, offsite: 0, status: 0, notHtml: 0, failed: 0 };
       let i = 0;
+      let done = 0;
+      phase('titles', { pages: queue.length });
+      options.onProgress?.(0, queue.length);
       const worker = async () => {
-        while (i < queue.length) {
+        while (i < queue.length && !options.signal?.aborted) {
           const p = queue[i++];
           const res = await fetcher.follow(p.url, { wantBody: true, checkRobots: true });
+          if (res?.errorCode === 'ECANCELLED') break;
           // With checkRobots, the private-network guard and an unreachable robots.txt also
           // come back as EROBOTS: blocked.kind says which.
           const kind = res?.blocked?.kind;
@@ -603,9 +623,13 @@ export async function buildPlan(input) {
             pages[p.key] = { url: p.url, title: p.title, h1: p.h1 };
             tally.read += 1;
           }
+          done += 1;
+          options.onProgress?.(done, queue.length);
+          options.onPage?.({ url: p.url, title: p.title ?? '', status: res?.status ?? 0 });
         }
       };
       await Promise.all(Array.from({ length: Math.max(1, options.concurrency) }, worker));
+      stopIfCancelled();
       const missed = [
         [tally.robots, 'blocked by robots.txt'],
         [tally.robotsError, 'skipped because robots.txt answered with an error'],
@@ -651,6 +675,10 @@ export async function buildPlan(input) {
         requests: fetcher.requestCount ?? 0,
       },
     };
+  } catch (err) {
+    // Whatever was in flight when the signal fired (a sitemap read, a request) is a cancel.
+    if (options.signal?.aborted && err?.code !== 'ECANCELLED') throw Object.assign(new Error('The plan was cancelled.'), { code: 'ECANCELLED' });
+    throw err;
   } finally {
     if (ownFetcher) fetcher.close();
   }
@@ -658,14 +686,15 @@ export async function buildPlan(input) {
 
 /** Read only the URLs and say which source platform they look like (for when --from is missing). */
 export async function detectSource(input) {
-  const fetcher = new Fetcher({ userAgent: input.userAgent ?? defaultUserAgent(), productToken: 'redirect-map-plan', concurrency: input.concurrency ?? DEFAULTS.concurrency, timeoutMs: input.timeoutMs ?? DEFAULTS.timeoutMs, delayMs: input.delayMs ?? DEFAULTS.delayMs, allowPrivateNetwork: input.allowPrivateNetwork, respectRobots: input.respectRobots ?? true, notes: [] });
+  const fetcher = new Fetcher({ userAgent: input.userAgent ?? defaultUserAgent(), productToken: 'redirect-map-plan', concurrency: input.concurrency ?? DEFAULTS.concurrency, timeoutMs: input.timeoutMs ?? DEFAULTS.timeoutMs, delayMs: input.delayMs ?? DEFAULTS.delayMs, allowPrivateNetwork: input.allowPrivateNetwork, respectRobots: input.respectRobots ?? true, notes: [], signal: input.signal });
+  const readOpts = { signal: input.signal, ...(input.confineTo ? { confineTo: input.confineTo } : {}) };
   try {
     for (const value of [...(input.sitemaps ?? []), ...(input.urlLists ?? [])]) if (isHttp(value)) await fetcher.trustHost(value);
     const items = [];
     const files = [];
     for (const src of input.sitemaps ?? []) {
       const entrySources = [];
-      await loadSitemapUrls(src, fetcher, { entrySources, partialHint: PARTIAL_HINT });
+      await loadSitemapUrls(src, fetcher, { entrySources, partialHint: PARTIAL_HINT, ...readOpts });
       for (const { from, locs } of entrySources) {
         files.push(String(from));
         for (const loc of locs) {
@@ -675,7 +704,7 @@ export async function detectSource(input) {
       }
     }
     for (const src of input.urlLists ?? []) {
-      for (const v of parseUrlList(await loadText(src, fetcher))) {
+      for (const v of parseUrlList(await loadText(src, fetcher, { signal: input.signal }))) {
         const it = toItem(v, input.oldBase ?? 'http://old-site.invalid');
         if (it) items.push(it);
       }
@@ -683,6 +712,9 @@ export async function detectSource(input) {
     // Sitemap file names count too (the index itself, e.g. wp-sitemap.xml).
     for (const s of input.sitemaps ?? []) files.push(String(s));
     return suggestPlatform(items, buildContext(items, { sitemapFiles: files }));
+  } catch (err) {
+    if (input.signal?.aborted) throw Object.assign(new Error('The suggestion was cancelled.'), { code: 'ECANCELLED' });
+    throw err;
   } finally {
     fetcher.close();
   }
