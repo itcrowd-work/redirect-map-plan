@@ -326,3 +326,59 @@ test('redirect-map-plan ui starts, prints the address with its token, and stops 
   child.kill('SIGINT');
   assert.equal(await exited, 0);
 });
+
+test('cancel also stops a sitemap that is still loading', async () => {
+  const slow = createServer((req, res) => {
+    if (req.url === '/robots.txt') return res.writeHead(404).end();
+    return setTimeout(() => res.writeHead(200, { 'content-type': 'application/xml' }).end('<urlset></urlset>'), 30_000);
+  });
+  await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+  try {
+    await idle();
+    const done = waitForEvent(['cancelled', 'done', 'error']);
+    assert.equal((await post('/api/run', { sitemaps: [`http://127.0.0.1:${slow.address().port}/sitemap.xml`], from: 'other', to: 'custom', timeout: '60000' })).status, 202);
+    await new Promise((r) => setTimeout(r, 300));
+    const started = Date.now();
+    await post('/api/cancel', {});
+    const events = await done;
+    assert.equal(events.at(-1).type, 'cancelled', JSON.stringify(events.at(-1)));
+    assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+    await idle();
+  } finally {
+    slow.closeAllConnections?.();
+    slow.close();
+  }
+});
+
+test('when the usual port is taken, ui uses a free one; a port you chose that is taken is an error', async () => {
+  const bin = fileURLToPath(new URL('../bin/redirect-map-plan.js', import.meta.url));
+  const { DEFAULT_PORT } = await import('../src/ui/server.js');
+  const blocker = createServer();
+  const blocked = await new Promise((r) => {
+    blocker.once('error', () => r(false));
+    blocker.listen(DEFAULT_PORT, '127.0.0.1', () => r(true));
+  });
+  const start = (args) => {
+    const child = spawn(process.execPath, [bin, 'ui', '--no-open', ...args]);
+    let out = '';
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (out += d));
+    return { child, output: () => out, exit: new Promise((r) => child.once('exit', (code) => r(code))) };
+  };
+  try {
+    const a = start([]);
+    for (let i = 0; i < 100 && !/127\.0\.0\.1:\d+/.test(a.output()); i += 1) await new Promise((r) => setTimeout(r, 50));
+    const port = Number(a.output().match(/127\.0\.0\.1:(\d+)/)?.[1]);
+    assert.ok(port > 0, a.output());
+    if (blocked) assert.notEqual(port, DEFAULT_PORT);
+    a.child.kill('SIGINT');
+    assert.equal(await a.exit, 0);
+    if (blocked) {
+      const b = start(['--port', String(DEFAULT_PORT)]);
+      assert.equal(await b.exit, 2);
+      assert.match(b.output(), new RegExp(`port ${DEFAULT_PORT} is in use; pick another with --port`));
+    }
+  } finally {
+    blocker.close();
+  }
+});
