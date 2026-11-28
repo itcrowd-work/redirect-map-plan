@@ -18,6 +18,7 @@ address on the new platform, which keep it with one setting, and which must chan
 
 Usage
   npx redirect-map-plan --sitemap <url|file> --from <platform> --to <platform> [options]
+  npx redirect-map-plan ui [options]       Open the browser interface (local only)
 
 Old URLs (at least one)
   --sitemap <url|file>     Old sitemap or sitemap index (repeatable; .xml or .xml.gz).
@@ -54,6 +55,14 @@ Output
   -q, --quiet              Print nothing except errors.
   -h, --help               This help.   -v, --version   The version.
 
+Browser interface (redirect-map-plan ui)
+  Starts a page on this computer (127.0.0.1 only) where you pick the files and the
+  platforms, watch the plan being made and download it. Any flag above fills in the
+  form (--sitemap, --urls, --old-redirects, --rules, --from, --to, …). Extra flags:
+  --port <n>               Port to listen on (default 47471, or a free one if that's taken).
+  --no-open                Don't open the browser; just print the address.
+  --out <dir>              Where "Save to folder" writes (default ./redirect-plan).
+
 Docs: ${DOCS_URL}`;
 
 const fail = (message, code = 2) => {
@@ -62,11 +71,15 @@ const fail = (message, code = 2) => {
 };
 
 let parsed;
+const subcommand = process.argv[2] === 'ui' ? 'ui' : null;
 try {
   parsed = parseArgs({
+    args: process.argv.slice(subcommand ? 3 : 2),
     allowPositionals: false,
     tokens: true,
     options: {
+      port: { type: 'string' },
+      'no-open': { type: 'boolean' },
       sitemap: { type: 'string', multiple: true },
       urls: { type: 'string', multiple: true },
       'old-redirects': { type: 'string' },
@@ -131,9 +144,67 @@ for (const [flag, values] of [['sitemap', a.sitemap], ['urls', a.urls], ['old-re
   }
 }
 
-if (!a.sitemap && !a.urls) fail('give the old URLs with --sitemap or --urls');
 if (a['old-base'] !== undefined && !/^https?:\/\/[^/]/i.test(a['old-base'])) fail('--old-base must be an http(s) URL');
 const userAgent = a['user-agent'] ?? defaultUserAgent(pkg.version);
+if (!subcommand && (a.port !== undefined || a['no-open'])) fail('--port and --no-open only apply to redirect-map-plan ui');
+
+if (subcommand === 'ui') {
+  // The flags fill in the form; nothing runs until the page asks.
+  if (a.from !== undefined && !SOURCES.includes(a.from)) fail(`--from must be one of ${SOURCES.join(', ')}`);
+  if (a.to !== undefined && !TARGETS.includes(a.to)) fail(`--to must be one of ${TARGETS.join(', ')}`);
+  if (a.from && a.to) {
+    const problem = pairProblem(a.from, a.to);
+    if (problem) fail(problem);
+  }
+  const { startUi, DEFAULT_PORT } = await import('../src/ui/server.js');
+  const chosen = integer(a.port, 'port', { min: 0, max: 65535 });
+  const local = (v) => (/^https?:\/\//i.test(v) ? v : resolve(v));
+  const settings = {
+    port: chosen ?? DEFAULT_PORT,
+    open: !a['no-open'],
+    version: pkg.version,
+    userAgent,
+    outDir: a.out ?? 'redirect-plan',
+    // Local paths stay on this side: the page only learns file names.
+    defaults: {
+      sitemaps: (a.sitemap ?? []).map(local),
+      urlLists: (a.urls ?? []).map(local),
+      oldRedirects: a['old-redirects'] ? resolve(a['old-redirects']) : undefined,
+      rulesFile: a.rules ? resolve(a.rules) : undefined,
+      oldBase: a['old-base'],
+      from: a.from,
+      to: a.to,
+      blogHandle: handle(a['blog-handle'], 'blog-handle', 'news'),
+      postsCollection: handle(a['posts-collection'], 'posts-collection', 'blog'),
+      titles: Boolean(a.titles),
+      ignoreRobots: Boolean(a['ignore-robots']),
+      allowPrivateNetwork: Boolean(a['allow-private-network']),
+      delay: a.delay === undefined ? undefined : integer(a.delay, 'delay', { min: 0, max: 60_000 }),
+      concurrency: a.concurrency === undefined ? undefined : integer(a.concurrency, 'concurrency', { min: 1, max: 16 }),
+      timeout: a.timeout === undefined ? undefined : integer(a.timeout, 'timeout', { min: 1000, max: 120_000 }),
+      limit: a.limit === undefined ? undefined : integer(a.limit, 'limit', { min: 1, max: 10_000_000 }),
+    },
+  };
+  let ui;
+  try {
+    ui = await startUi(settings);
+  } catch (err) {
+    if (err.code !== 'EADDRINUSE') fail(err.message, 1);
+    if (chosen !== undefined) fail(`port ${chosen} is in use; pick another with --port`);
+    // Our usual port is taken (another copy running?): use any free one.
+    ui = await startUi({ ...settings, port: 0 }).catch((e) => fail(e.message, 1));
+  }
+  process.stdout.write(`\nredirect-map-plan is running at\n\n  ${ui.url}\n\n${a['no-open'] ? 'Open that address in your browser.' : 'It should open in your browser; if not, open that address.'} The address includes a private access token: don't share it.\nPress Ctrl+C to stop.\n`);
+  const stop = async () => {
+    await ui.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  await new Promise(() => {}); // the server keeps running until Ctrl+C
+}
+
+if (!a.sitemap && !a.urls) fail('give the old URLs with --sitemap or --urls');
 const fetchOptions = {
   concurrency: integer(a.concurrency, 'concurrency', { min: 1, max: 16 }) ?? 4,
   delayMs: integer(a.delay, 'delay', { min: 0, max: 60_000 }) ?? 250,

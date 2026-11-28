@@ -6,6 +6,12 @@ Plan a website migration's redirect map **before** the move. Give it the old sit
 npx redirect-map-plan --sitemap https://www.example.com/sitemap.xml --from webflow --to shopify
 ```
 
+Or in your browser:
+
+```bash
+npx redirect-map-plan ui
+```
+
 Free and open source (MIT), from [ITCrowd](https://itcrowd.work). It runs on your computer: nothing is uploaded anywhere. Node.js 22 or newer; no third-party dependencies (it uses redirect-map-check, our own package, to read sitemaps and fetch pages).
 
 ## Why we built it
@@ -28,7 +34,7 @@ Every platform has its own URL rules. Shopify puts pages under `/pages/` and blo
 |---|---|
 | Webflow, WordPress (with or without WooCommerce), Shopify, Wix, Other (URL patterns only) | Shopify, Webflow, custom code (Next.js, Astro, any host) |
 
-Any source works with any target. WordPress and Wix as targets, multilingual sites (Webflow Localization, Shopify Markets, WPML) and a browser interface come later. With language prefixes in the URLs (`/fr/…`), the plan says so and treats them as ordinary paths.
+Any source works with any target. WordPress and Wix as targets and multilingual sites (Webflow Localization, Shopify Markets, WPML) come later. With language prefixes in the URLs (`/fr/…`), the plan says so and treats them as ordinary paths.
 
 If you leave out `--from`, the planner reads the URLs, tells you which platform they look like and why (for example "12 URLs under /products/"), and stops. A wrong source platform makes a wrong plan, so it waits for you to say.
 
@@ -104,6 +110,9 @@ Fetching (sitemaps, --titles)
 
 Output
   --out <dir>  --limit <n>  --no-color  -q  -h  -v
+
+Browser interface (redirect-map-plan ui)
+  --port <n>   --no-open   (any flag above fills in the form)
 ```
 
 **Old redirects.** Your old platform probably has redirects already (from earlier renames). Pass its export with `--old-redirects`: each old source gets a row pointing straight at the final new address. An old redirect from a page that's still live is ignored and named (it never fired: the page wins), and so are redirects that loop. An old redirect whose target matches a listed old URL only when upper and lower case are ignored (`/case → /About`, with `/about` in your list) is planned for the address as written and named in "Check these": whether the old site served one page at both, we can't tell. A Webflow export holds its old paths escaped (`/old%-page`), so with `--from webflow` they're read back as plain URLs; its pattern rows (`/blog/(.*)`) can't be carried over one URL at a time, so they're named instead: add the URLs they caught to `--urls` to plan them.
@@ -120,6 +129,24 @@ old,new
 ```
 
 A row where both values end in `/` renames a prefix. Where the target sets that part of the address itself (Shopify posts always go under `/blogs/{blog handle}/`), the plan says the rename can't apply and points to the option that can. Pinned rows still go through the target's checks, so a pin from a query-string URL such as `/?p=123` only gives a row on custom code: Shopify and Webflow can't take one.
+
+## In your browser
+
+```bash
+npx redirect-map-plan ui
+```
+
+This starts a page on your computer (only on `127.0.0.1`) and opens it. In the page you:
+
+- paste the old sitemap's address, or drop a saved sitemap or a list of URLs;
+- pick From and To. Not sure where the old site runs? Choose "Not sure, suggest one": the page shows which platform the URLs look like, and why, and waits for you to pick, as the command line does;
+- optionally drop the old platform's redirect export and a rules file, and tick "Read each old page's title" for `old-pages.json`.
+
+While it runs you see each step, and with titles each page as it's read; Cancel stops it. Then you get the counts, the settings to make on the new platform, "Check these", every old URL with a filter by outcome, the files to download (`plan.html` opens in a new tab), "Save to folder" (`./redirect-plan`, or `--out`), and the redirect-map-check command to run next.
+
+Flags fill in the form: `npx redirect-map-plan ui --sitemap old-sitemap.xml --from webflow --to shopify`. A local file named on the command line stays on your side; the page only learns its name. `--port` picks the port (default 47471; redirect-map-check's interface uses 47470, so both can run at once) and `--no-open` just prints the address.
+
+The page is as careful as redirect-map-check's: it only answers on `127.0.0.1` with the private token from the address printed in the terminal, refuses requests from other sites, never reads a file on your computer that the page names (only files you drop, or name on the command line, and a dropped sitemap index can only reach files dropped with it), and keeps its temp folder out of everything it shows or hands over. Files you drop go to a temp folder that's removed after the plan.
 
 ## Then check it
 
@@ -184,7 +211,14 @@ await writePlan(plan, 'redirect-plan');
 for (const r of Object.values(PLATFORMS.webflow.rules)) console.log(r.id, r.status, r.source.url);
 ```
 
-`buildPlan` takes the same options as the command line, in camelCase (`sitemaps`, `urlLists`, `oldRedirects`, `rulesFile`, `from`, `to`, `blogHandle`, `postsCollection`, `titles`, `limit`, …) and returns the plan that `plan.json` holds. `writePlan(plan, folder)` writes the files and returns their paths.
+`buildPlan` takes the same options as the command line, in camelCase (`sitemaps`, `urlLists`, `oldRedirects`, `rulesFile`, `from`, `to`, `blogHandle`, `postsCollection`, `titles`, `limit`, …) and returns the plan that `plan.json` holds. For an interface it also takes:
+
+- `onPhase(name, detail)`: called at each step: `read`, `place` (`detail.urls`), `old-redirects`, `titles` (`detail.pages`);
+- `onProgress(done, total)` and `onPage({ url, title, status })` while titles are read;
+- `signal`, an AbortSignal: once it fires, the plan stops with an error whose `code` is `ECANCELLED`;
+- `confineTo`, a folder: a local sitemap index inside it may only point at local files inside it (for files someone dropped into a folder of yours).
+
+`writePlan(plan, folder, { commandDir })` writes the files and returns their paths. `commandDir` is the folder the printed redirect-map-check command names for `redirect-map.csv` (default: the folder written to).
 
 ## Development
 

@@ -1,6 +1,6 @@
 {
   "name": "redirect-map-plan",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Plan a website migration's redirect map before the move: which old URLs keep their address on the new platform, which keep it with one setting, and which must change. Writes the redirect file in the platform's import format, ready to test with redirect-map-check.",
   "type": "module",
   "bin": {
@@ -22,7 +22,7 @@
     "demo": "node demo/run.js"
   },
   "dependencies": {
-    "redirect-map-check": "^0.2.0"
+    "redirect-map-check": "^0.2.1"
   },
   "engines": {
     "node": ">=22"

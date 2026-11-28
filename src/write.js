@@ -38,7 +38,12 @@ export function checkerMapCsv(plan) {
   return toCsv([['old', 'new'], ...plan.rows.map((r) => [r.oldUrl, r.to])]);
 }
 
-export async function writePlan(plan, outDir, { version = '' } = {}) {
+/**
+ * Write the files to outDir. commandDir: the folder the printed redirect-map-check command names
+ * for redirect-map.csv (default outDir; the browser interface passes '.' for files it hands over
+ * as downloads, which land wherever the browser saves them).
+ */
+export async function writePlan(plan, outDir, { version = '', commandDir } = {}) {
   await mkdir(outDir, { recursive: true });
   const files = {
     redirects: join(outDir, plan.redirectFile.name),
@@ -46,7 +51,7 @@ export async function writePlan(plan, outDir, { version = '' } = {}) {
     html: join(outDir, 'plan.html'),
     json: join(outDir, 'plan.json'),
   };
-  const command = checkCommand(plan, outDir);
+  const command = checkCommand(plan, commandDir ?? outDir);
   // A redirect file for another target, left by an earlier run, could be imported by mistake.
   for (const name of REDIRECT_FILES) if (name !== plan.redirectFile.name) await rm(join(outDir, name), { force: true });
   await writeFile(files.redirects, redirectFileCsv(plan));
