@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (30 November 2026)
 
 - Browser interface: an upload over the size limit now gets the "The upload is larger than … MB" message. Before, the server answered while the upload was still arriving, which reset the connection, and on macOS the browser could show a network error instead.
 - The interface and the demo servers close every open connection when they stop.
 - Tests: the upload-limit test could hang on macOS; the test helper now fails with a clear error instead of waiting forever, the suite has a 120-second per-test limit, and the teardown has a 15-second limit.
 - Tests: two mock servers now clear their timers when a request is cancelled, so the suite no longer waits 30 seconds before exiting.
+- The "Language prefixes found" note now appears: it was gated on a check that always failed for a bare path, so the note the README promises never showed.
+- The default User-Agent and the package homepage now point to itcrowd.work's "For site owners" section instead of the GitHub README.
+- README: documents the browser interface's ~48 MB per-file upload limit (the 64 MB cap is measured after encoding), that a chosen `--port` already in use is an error while only the default port falls back to a free one, and that a request without an `Origin` header is accepted though the token and a JSON body are still required.
+- CI now runs on Windows (windows-latest, Node 22) alongside the Ubuntu matrix.
 
 ## 0.2.0 (28 November 2026)
 
