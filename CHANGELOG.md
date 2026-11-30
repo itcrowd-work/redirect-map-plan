@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Browser interface: an upload over the size limit now gets the "The upload is larger than … MB" message. Before, the server answered while the upload was still arriving, which reset the connection, and on macOS the browser could show a network error instead.
+- The interface and the demo servers close every open connection when they stop.
+- Tests: the upload-limit test could hang on macOS; the test helper now fails with a clear error instead of waiting forever, the suite has a 120-second per-test limit, and the teardown has a 15-second limit.
+- Tests: two mock servers now clear their timers when a request is cancelled, so the suite no longer waits 30 seconds before exiting.
+
 ## 0.2.0 (28 November 2026)
 
 - **Browser interface:** `npx redirect-map-plan ui` starts a local page (127.0.0.1 only) where you paste or drop the old URLs, pick the platforms (or let it suggest one, with the evidence), add the optional files, watch the plan being made, cancel it, work through every old URL by outcome, download the files and save them to a folder. Same protections as redirect-map-check's interface: a private token, host and origin checks, a strict content security policy, no local path the page names is ever read, a dropped sitemap index can only reach files dropped with it, and the temp folder never shows in what the page displays or hands over. Flags fill in the form; `--port` and `--no-open`.

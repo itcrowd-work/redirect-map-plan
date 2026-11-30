@@ -50,7 +50,7 @@ function serve(handler) {
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       const { port } = server.address();
-      resolve({ origin: `http://127.0.0.1:${port}`, close: () => new Promise((r) => server.close(r)) });
+      resolve({ origin: `http://127.0.0.1:${port}`, close: () => { const closed = new Promise((r) => server.close(r)); server.closeAllConnections(); return closed; } });
     });
   });
 }
