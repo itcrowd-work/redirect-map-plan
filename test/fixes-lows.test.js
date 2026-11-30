@@ -64,7 +64,7 @@ test('L15: numbers are digits only, one-value flags are given once, target-only 
   assert.equal((await cli([...base, '--to', 'webflow', '--posts-collection', 'journal'])).code, 0);
 });
 
-test('L17: temp folders go when a test process is stopped, and leftovers from a killed run are swept', async () => {
+test('L17: a stopped test process removes its temp folder', { skip: process.platform === 'win32' && 'SIGTERM does not run JS exit handlers on Windows, so the exit-handler cleanup is POSIX-only' }, async () => {
   const helper = new URL('./helpers/tmp.js', import.meta.url).href;
   // Stopped with SIGTERM: the folder is removed and the process still ends by that signal.
   const child = spawn(process.execPath, ['--input-type=module', '-e', `const { tempDir } = await import(${JSON.stringify(helper)}); console.log(await tempDir('rmp-l17-')); setInterval(() => {}, 1000);`]);
@@ -74,6 +74,10 @@ test('L17: temp folders go when a test process is stopped, and leftovers from a 
   child.kill('SIGTERM');
   assert.equal(await ended, 'SIGTERM');
   assert.equal(existsSync(dir), false);
+});
+
+test('L17: leftovers from a killed run are swept', async () => {
+  const helper = new URL('./helpers/tmp.js', import.meta.url).href;
   // A marked folder older than a day is removed by the next run; an unmarked one is left alone.
   const stale = join(tmpdir(), `rmp-l17-stale-${process.pid}`);
   const other = join(tmpdir(), `rmp-l17-other-${process.pid}`);
