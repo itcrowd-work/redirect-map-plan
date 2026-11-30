@@ -101,7 +101,7 @@ test('files: the redirect file uses the platform header; the map feeds redirect-
   const html = await readFile(files.html, 'utf8');
   assert.match(html, /Content-Security-Policy/);
   assert.match(html, /Rules this plan used/);
-  assert.match(files.command, /npx redirect-map-check --urls .* --map .*redirect-map\.csv --base/);
+  assert.match(files.command, /npx redirect-map-check --urls .* --map "?.*redirect-map\.csv"? --base/);
 
   const webflow = await buildPlan({ urlLists: [file], from: 'webflow', to: 'webflow' });
   const wf = await writePlan(webflow, join(dir, 'wf'));

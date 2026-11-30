@@ -235,7 +235,7 @@ test('a full plan through the page: progress, titles, results, downloads, save',
   const saved = JSON.parse((await post('/api/save', {})).body);
   assert.equal(saved.ok, true);
   assert.equal(saved.path, outDir);
-  assert.match(saved.command, new RegExp(`--map ${join(outDir, 'redirect-map.csv').replace(/[/\\]/g, '.')}`));
+  assert.match(saved.command, new RegExp(`--map "?${join(outDir, 'redirect-map.csv').replace(/[/\\]/g, '.')}`));
   assert.match(await readFile(join(outDir, 'webflow-redirects.csv'), 'utf8'), /^source,target/);
   const again = JSON.parse((await post('/api/save', {})).body);
   assert.equal(again.exists, true);
@@ -346,8 +346,15 @@ test('redirect-map-plan ui starts, prints the address with its token, and stops 
   assert.equal(res.status, 200);
   assert.match(await res.text(), /Plan a migration's redirects before the move/);
   const exited = new Promise((r) => child.once('exit', (code) => r(code)));
-  child.kill('SIGINT');
-  assert.equal(await exited, 0);
+  if (process.platform === 'win32') {
+    // Windows has no console Ctrl+C deliverable via kill('SIGINT'); stop it another way and confirm it exits.
+    child.kill();
+    const code = await exited;
+    assert.ok(code === 0 || code === null, `the server stopped (exit ${code})`);
+  } else {
+    child.kill('SIGINT');
+    assert.equal(await exited, 0);
+  }
 });
 
 test('cancel also stops a sitemap that is still loading', async () => {
@@ -396,8 +403,15 @@ test('when the usual port is taken, ui uses a free one; a port you chose that is
     const port = Number(a.output().match(/127\.0\.0\.1:(\d+)/)?.[1]);
     assert.ok(port > 0, a.output());
     if (blocked) assert.notEqual(port, DEFAULT_PORT);
-    a.child.kill('SIGINT');
-    assert.equal(await a.exit, 0);
+    if (process.platform === 'win32') {
+      // Windows has no console Ctrl+C deliverable via kill('SIGINT'); stop it another way and confirm it exits.
+      a.child.kill();
+      const code = await a.exit;
+      assert.ok(code === 0 || code === null, `the server stopped (exit ${code})`);
+    } else {
+      a.child.kill('SIGINT');
+      assert.equal(await a.exit, 0);
+    }
     if (blocked) {
       const b = start(['--port', String(DEFAULT_PORT)]);
       assert.equal(await b.exit, 2);
