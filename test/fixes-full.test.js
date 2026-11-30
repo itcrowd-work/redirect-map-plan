@@ -120,10 +120,10 @@ test('M6: an exact repeat in the old redirects is one row and a note, not a bloc
 
 test('M7: the homepage, --help and the User-Agent link to a page that exists (the README section)', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-  assert.equal(pkg.homepage, 'https://github.com/itcrowd-work/redirect-map-plan#readme');
+  assert.equal(pkg.homepage, 'https://itcrowd.work/tools/redirect-map-plan/');
   const help = (await run('node', [BIN, '--help'])).stdout;
-  assert.match(help, /redirect-map-plan\/\d+\.\d+\.\d+ \(\+https:\/\/github\.com\/itcrowd-work\/redirect-map-plan#for-site-owners\)/);
-  assert.doesNotMatch(help, /itcrowd\.work\/tools\/redirect-map-plan/);
+  assert.match(help, /redirect-map-plan\/\d+\.\d+\.\d+ \(\+https:\/\/itcrowd\.work\/tools\/redirect-map-plan\/#for-site-owners\)/);
+  assert.doesNotMatch(help, /github\.com\/itcrowd-work\/redirect-map-plan#for-site-owners/);
   const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
   assert.match(readme, /^## For site owners$/m, 'the #for-site-owners anchor exists');
   assert.match(readme, /User-agent: redirect-map-plan\n\s*Disallow: \//);

@@ -5,7 +5,7 @@ import { parseCsv } from 'redirect-map-check/csv';
 import { Fetcher } from 'redirect-map-check/http';
 import { decodeHtml, extractPageInfo } from 'redirect-map-check/content';
 import { loadSitemapUrls, loadText, parseRedirectMap, parseUrlList } from 'redirect-map-check/inputs';
-import { foldHost, isRootLike, pathKey, toUrl } from 'redirect-map-check/url';
+import { foldHost, pathKey, toUrl } from 'redirect-map-check/url';
 import { PLATFORMS, findRule, pairProblem } from './platforms/index.js';
 
 export const DEFAULTS = {
@@ -45,7 +45,7 @@ function inputError(what, fn) {
 }
 
 /** The User-Agent default: names the tool and links to what it does and how to block it. */
-export const TOOL_URL = 'https://github.com/itcrowd-work/redirect-map-plan#for-site-owners';
+export const TOOL_URL = 'https://itcrowd.work/tools/redirect-map-plan/#for-site-owners';
 export const defaultUserAgent = (version) => `redirect-map-plan${version ? `/${version}` : ''} (+${TOOL_URL})`;
 
 // The end of the error when a child sitemap can't be read: the planner has no
@@ -280,7 +280,7 @@ export async function buildPlan(input) {
     const languages = new Map();
     for (const item of items) {
       const first = item.segments[0];
-      if (first && item.segments.length >= 1 && /^[a-z]{2}(-[a-z]{2})?$/i.test(first) && isRootLike(`/${first}/`)) languages.set(first.toLowerCase(), (languages.get(first.toLowerCase()) ?? 0) + 1);
+      if (first && item.segments.length >= 1 && /^[a-z]{2}(-[a-z]{2})?$/i.test(first)) languages.set(first.toLowerCase(), (languages.get(first.toLowerCase()) ?? 0) + 1);
     }
     const langList = [...languages.entries()].filter(([, c]) => c >= 2);
     if (langList.length) {

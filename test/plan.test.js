@@ -147,3 +147,15 @@ test('CLI: a full run writes the files and prints the next command', async () =>
   assert.match(stdout, /npx redirect-map-check/);
   assert.match(await readFile(join(out, 'shopify-redirects.csv'), 'utf8'), /\/journal\/a,\/blogs\/news\/a/);
 });
+
+test('language prefixes: a prefix used by 2+ URLs is noted; below the threshold it is not', async () => {
+  const many = await listFile(['/fr/a', '/fr/b', '/fr/c', '/de/x', '/de/y']);
+  const planMany = await buildPlan({ urlLists: [many.file], from: 'other', to: 'custom' });
+  const note = planMany.notes.find((n) => /Language prefixes found/.test(n));
+  assert.ok(note, 'expected a language-prefix note');
+  assert.match(note, /\/fr\/ ×3, \/de\/ ×2/);
+
+  const few = await listFile(['/fr/only']);
+  const planFew = await buildPlan({ urlLists: [few.file], from: 'other', to: 'custom' });
+  assert.ok(!planFew.notes.some((n) => /Language prefixes found/.test(n)), 'one /fr/ URL is below the 2-URL threshold');
+});
